@@ -3,12 +3,30 @@ from .layers import BBConv2d, BBLinear, ModuleWrapper
 from .ResNetBlock import BasicBlock
 
 class BB4Conv3FC(ModuleWrapper):
-    """A simple Bayesian CNN with 3 Conv and 3 FC layers.
-    Appropriate for 32x32 image dataset, for a classification task. Eg. CIFAR-10
+    """Bayesian image classifier with four convolutions and three linear layers.
+
+    Intended for 32 by 32 CIFAR10/CIFAR100 images. The inherited forward method
+    accepts ``(B, input_channels, 32, 32)`` and returns logits of shape
+    ``(B, numclasses)`` plus the scalar model KL. Weight sampling remains active
+    in evaluation mode. The fully connected input size assumes 32 by 32 images.
     """
 
     def __init__(self, input_channels, numclasses, 
                  priors, posterior_inits, device):
+        """Construct the classifier and initialize its Bayesian layers.
+
+        Args:
+            input_channels (int): Number of channels in each input image.
+            numclasses (int): Number of output classes.
+            priors (dict): Gaussian ``prior_mu`` and positive
+                ``prior_sigma`` standard deviation.
+            posterior_inits (dict): ``posterior_mu_init`` and
+                ``posterior_rho_init`` pairs of initialization mean and
+                standard deviation.
+            device (str or torch.device): Initial Bayesian parameter device.
+                Call ``model.to(device)`` to place all parameters and buffers,
+                including any batch-normalization layers, on the same device.
+        """
         super(BB4Conv3FC, self).__init__()
 
         self.numclasses = numclasses
@@ -79,12 +97,29 @@ class BB4Conv3FC(ModuleWrapper):
 
 
 class BBAlexNet(ModuleWrapper):
-    """
-    AlexNet inspired Bayesian version.
-    This expects image dataset of size 128x128.
+    """AlexNet-inspired Bayesian classifier for 128 by 128 images.
+
+    The inherited forward method returns ``(logits, KL)``, where logits 
+    have shape ``(B, numclasses)`` and KL is scalar. Evaluation still 
+    samples weights. The fully connected input size assumes 128 by 128 
+    images.
     """
     def __init__(self, input_channels, numclasses, priors, 
                  posterior_inits, device):
+        """Construct the classifier and initialize its Bayesian layers.
+
+        Args:
+            input_channels (int): Number of channels in each input image.
+            numclasses (int): Number of output classes.
+            priors (dict): Gaussian ``prior_mu`` and positive
+                ``prior_sigma`` standard deviation.
+            posterior_inits (dict): ``posterior_mu_init`` and
+                ``posterior_rho_init`` pairs of initialization mean and
+                standard deviation.
+            device (str or torch.device): Initial Bayesian parameter device.
+                Call ``model.to(device)`` to place all parameters and buffers,
+                including any batch-normalization layers, on the same device.
+        """
         super(BBAlexNet, self).__init__()
 
         self.input_channels = input_channels
@@ -164,13 +199,27 @@ class BBAlexNet(ModuleWrapper):
         )
 
 class BBResNet20(ModuleWrapper):
-    """
-    The Bayesian implementation of ResNet20.
-    Expects a 32x32 dataset of images for classification.
+    """Bayesian residual classifier with three stages of three residual blocks.
+
+    Adaptive global pooling also permits other compatible spatial sizes. The inherited forward returns ``(B, numclasses)`` logits and scalar KL, including projection convolutions. Evaluation freezes batch-normalization statistics but still samples weights.
     """
     def __init__(self, input_channels, numclasses, 
                  priors=None, posterior_inits=None,
                  device=None):
+        """Construct the classifier and initialize its Bayesian layers.
+
+        Args:
+            input_channels (int): Number of channels in each input image.
+            numclasses (int): Number of output classes.
+            priors (dict, optional): Gaussian ``prior_mu`` and positive
+                ``prior_sigma`` standard deviation; None uses layer defaults.
+            posterior_inits (dict, optional): ``posterior_mu_init`` and
+                ``posterior_rho_init`` pairs of initialization mean and
+                standard deviation; None uses layer defaults.
+            device (str or torch.device, optional): Initial Bayesian parameter device.
+                Call ``model.to(device)`` to place all parameters and buffers,
+                including any batch-normalization layers, on the same device.
+        """
         super(BBResNet20, self).__init__()
         self.input_channels = input_channels
         self.numclasses = numclasses

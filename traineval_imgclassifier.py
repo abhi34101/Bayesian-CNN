@@ -17,6 +17,19 @@ import torch.nn.functional as Fn
 mlflow.set_tracking_uri('http://localhost:5000')
 
 def cli_override(cfg, cli_args):
+    """Apply explicitly supplied CLI settings to the experiment configuration.
+
+    Args:
+        cfg (dict): Parsed JSON settings with experiment_name, run_tags, and
+            nested params entries for optimizer and training settings.
+        cli_args (argparse.Namespace): Parsed experiment_name, model, dataset,
+            optimizer, learning_rate, n_epochs, and batch_size options. None
+            leaves the corresponding JSON setting unchanged.
+
+    Returns:
+        dict: The same cfg object, modified in place. learning_rate maps to
+        optimizer['lr']; dataset/model overrides update run_tags.
+    """
     if cli_args.experiment_name:
         cfg["experiment_name"] = cli_args.experiment_name
     if cli_args.model:
@@ -37,6 +50,33 @@ def cli_override(cfg, cli_args):
 def trainBayesianNN(model, optimizer, loss_func, 
                     trainloader, n_preds=1,
                     kl_beta=1.0, device=None):
+    """Train one epoch with Monte Carlo likelihood estimates and weighted KL.
+
+    Args:
+        model (nn.Module): Device-ready Bayesian classifier with numclasses
+            and forward outputs ``(logits, scalar_KL)``.
+        optimizer (torch.optim.Optimizer): Optimizer bound to model parameters.
+        loss_func (callable): Accepts mean log probabilities, labels, mean KL,
+            and beta, and returns a differentiable scalar loss.
+        trainloader (DataLoader): Nonempty batches of images ``(B, C, H, W)``
+            and int64 class labels ``(B,)``.
+        n_preds (int): Positive number of sampled forwards per batch. Defaults
+            to 1; multiple computation graphs are retained until backward.
+        kl_beta (float): Epoch's KL multiplier. Defaults to 1.0.
+        device (str or torch.device, optional): Device for input/label tensors;
+            must match the model. None preserves their current device.
+
+    Returns:
+        tuple[float, float, float]: Sample-weighted epoch loss, accuracy in
+        [0, 1], and raw (not beta-weighted) KL. Accuracy uses averaged predictive
+        probabilities; the loss uses averaged log probabilities for the ELBO.
+
+    Notes:
+        Sets training mode and updates parameters in place. KL values are
+        measured before each update and averaged over examples seen, so the
+        returned KL is not a single final-model evaluation. LR and beta
+        scheduling are handled by the caller.
+    """
     model.train()
     train_loss = 0.0
     total_correct = 0
@@ -76,6 +116,32 @@ def trainBayesianNN(model, optimizer, loss_func,
 @torch.no_grad()
 def evaluate(model, loss_func, validloader, epoch, 
              n_preds=1, kl_beta=1.0, device=None):
+    """Evaluate one dataset pass without gradients using sampled Bayesian weights.
+
+    Args:
+        model (nn.Module): Device-ready classifier returning logits and KL,
+            with a numclasses attribute.
+        loss_func (callable): Loss accepting mean log probabilities, labels,
+            mean KL, and beta. The CLI uses the training-set size for scaling.
+        validloader (DataLoader): Nonempty image batches and int64 labels of
+            shape ``(B,)``.
+        epoch (int): Current epoch index; retained for the calling interface
+            but not used in the calculation.
+        n_preds (int): Positive number of sampled forwards per batch. Defaults
+            to 1. Sampling remains active despite evaluation mode.
+        kl_beta (float): KL multiplier, normally the same as for training in
+            this epoch. Defaults to 1.0.
+        device (str or torch.device, optional): Input and label device matching
+            the model. None preserves the tensors' current device.
+
+    Returns:
+        tuple[float, float]: Sample-weighted loss and predictive accuracy.
+        Loss is ELBO-style, including KL, rather than predictive NLL alone.
+
+    Notes:
+        Sets evaluation mode, freezing batch-normalization statistics, and
+        disables autograd. No parameters or optimizer states are updated.
+    """
     model.eval()
     valid_loss = 0.0
     total_correct = 0
@@ -107,6 +173,30 @@ def evaluate(model, loss_func, validloader, epoch,
 
 def main(args):
     # load config file and apply CLI overrides, if any.
+    """Run a configured training experiment and record its results in MLflow.
+
+    Args:
+        args (argparse.Namespace): CLI settings including the required config
+            JSON path, optional configuration overrides, lr_schedule flag,
+            logging_name, and register_name.
+
+    Returns:
+        None: Results are printed and logged rather than returned.
+
+    Raises:
+        FileNotFoundError: If the configuration path does not identify a file.
+        json.JSONDecodeError: If the configuration is not valid JSON.
+        KeyError: If required configuration sections/settings are absent.
+
+    Notes:
+        Downloads datasets as needed, selects CUDA when available, and uses
+        12-worker DataLoaders. Optional LR warmup/cosine decay is separate from
+        KL warmup; beta defaults to 1.0 when KL scheduling is disabled.
+        MLflow must be reachable at the tracking URI configured in this module.
+        When logging_name is supplied, exports a CPU pt2 prediction model using
+        two test images and registers it under register_name (or the default
+        '<logging_name>_registered'). The exported wrapper returns logits only.
+    """
     if Path(args.config).is_file():
         with open(args.config) as f:
             cfg = json.load(f)
