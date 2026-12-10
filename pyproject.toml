@@ -1,0 +1,20 @@
+[project]
+name = "BayesianCNN"
+version = "0.1.0"
+description = "Implementation of Bayesian neural networks based on the Bayes by Backprop approach."
+readme = "README.md"
+authors = [
+    { name = "Abhishek Acharya", email = "abhi117acharya@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+bayesiannn = "BayesianCNN:main"
+
+[build-system]
+requires = ["uv_build>=0.12.0,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "BayesianCNN"
