@@ -213,7 +213,8 @@ def main(args):
     optimizer_params = cfg["params"]["optimizer"]
     n_epochs = cfg["params"]["training"]["n_epochs"]
     batch_size = cfg["params"]["training"]["batch_size"]
-    n_preds = cfg["params"]["training"]["n_preds"]
+    n_preds_train = cfg["params"]["training"]["n_preds_train"],
+    n_preds_valid = cfg["params"]["training"]["n_preds_valid"],
     kl_weighting = cfg["params"]["training"]["kl_weighting"]
     bayesian_params = cfg["params"]["bayesian"]
 
@@ -299,12 +300,12 @@ def main(args):
             train_loss, train_acc, train_kl = trainBayesianNN(
                                             model, optimizer, loss_func,
                                             train_loader,
-                                            n_preds=n_preds,
+                                            n_preds=n_preds_train,
                                             kl_beta=beta,
                                             device=device)
 
             valid_loss, valid_acc = evaluate(model, loss_func, valid_loader,
-                                            epoch, n_preds=n_preds,
+                                            epoch, n_preds=n_preds_valid,
                                             kl_beta=beta,
                                             device=device)
             
