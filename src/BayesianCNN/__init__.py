@@ -4,4 +4,4 @@ def main() -> None:
     This placeholder does not train a model; use traineval_imgclassifier.py
     with a JSON configuration to launch training and validation.
     """
-    print("Hello from bayesiannn!")
+    print("Hello from bayesiancnn!")

@@ -9,8 +9,8 @@ import mlflow
 import json
 import math
 
-from BayesianNN.datasets import fetchDataset
-from BayesianNN.utils import (
+from BayesianCNN.datasets import fetchDataset
+from BayesianCNN.utils import (
     createOptimizer, createBayesianNN, loss_ELBO, BetaScheduler, PredictionModel,
 )
 import torch.nn.functional as Fn
@@ -277,7 +277,7 @@ def main(args):
     
     run_name = f"{cfg['run_tags'].get('model', 'na')}_{cfg['run_tags'].get('run_type', 'na')}"
 
-    with tempfile.TemporaryDirectory(prefix="bayesiannn-checkpoint-") as checkpoint_dir, \
+    with tempfile.TemporaryDirectory(prefix="bayesiancnn-checkpoint-") as checkpoint_dir, \
             mlflow.start_run(run_name=run_name, log_system_metrics=True) as run:
         checkpoint_path = Path(checkpoint_dir) / "best_model.pt"
         best_valid_accuracy = -math.inf
@@ -437,7 +437,7 @@ def main(args):
 
             mlflow.pytorch.log_model(
                 prediction_model, name=args.logging_name,
-                code_paths=["src/BayesianNN"],
+                code_paths=["src/BayesianCNN"],
                 registered_model_name=args.register_name,
                 serialization_format="pt2",
                 input_example=input_example,

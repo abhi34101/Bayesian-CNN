@@ -68,7 +68,7 @@ Open <http://localhost:5000> to inspect runs. The training script currently sets
 
 ## Configure a run
 
-The entry point is **`traineval_imgclassifier.py`**. It accepts a JSON configuration file plus optional CLI overrides. The `bayesiannn` console command is a greeting stub, not the training entry point.
+The entry point is **`traineval_imgclassifier.py`**. It accepts a JSON configuration file plus optional CLI overrides. The `bayesiancnn` console command is a greeting stub, not the training entry point.
 
 Use `configs/config.json` as a template, or save this complete example as `configs/my_run.json`:
 
@@ -191,9 +191,9 @@ Models are exported on CPU using MLflow's `pt2` format, with an explicit signatu
 
 - `traineval_imgclassifier.py`: CLI, training, validation, scheduling, and MLflow integration.
 - `configs/config.json`: supplied experiment configuration.
-- `src/BayesianNN/layers.py`: Bayesian convolutional and linear layers and KL calculations.
-- `src/BayesianNN/models.py`: model architectures.
-- `src/BayesianNN/ResNetBlock.py`: residual blocks.
-- `src/BayesianNN/datasets.py`: dataset loading, transforms, and splits.
-- `src/BayesianNN/utils.py`: optimizer/model factories, ELBO loss, beta scheduler, and inference wrapper.
+- `src/BayesianCNN/layers.py`: Bayesian convolutional and linear layers and KL calculations.
+- `src/BayesianCNN/models.py`: model architectures.
+- `src/BayesianCNN/ResNetBlock.py`: residual blocks.
+- `src/BayesianCNN/datasets.py`: dataset loading, transforms, and splits.
+- `src/BayesianCNN/utils.py`: optimizer/model factories, ELBO loss, beta scheduler, and inference wrapper.
 
