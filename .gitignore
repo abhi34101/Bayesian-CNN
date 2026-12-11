@@ -12,3 +12,6 @@ wheels/
 *.ipynb
 *.code-workspace
 *.db
+
+# Generated tutorial experiments
+tutorial_results/

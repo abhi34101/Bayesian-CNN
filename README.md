@@ -4,6 +4,15 @@ Bayesian-CNN implements Bayesian convolutional neural networks for image classif
 
 The training script supports Monte Carlo predictions, optional learning-rate and KL-weight warmup, automatic CUDA selection, and experiment tracking with MLflow. This is an experimental implementation; the repository does not include benchmark accuracy claims or pretrained models.
 
+## Beginner tutorial
+
+Start with [Tutorial 1: From a deterministic MLP to a Bayesian MLP](Tutorial.md)
+for a step-by-step introduction using the Breast Cancer Wisconsin Diagnostic
+dataset. The standalone [traineval_mlp.py](traineval_mlp.py) script compares two
+networks with one hidden layer, saves probability and uncertainty summaries, and
+produces the tutorial figures. It does not require MLflow. The tutorial includes
+installation instructions, measured reference results, and reproducibility tests.
+
 ## Models and datasets
 
 Use the following combinations:
@@ -26,28 +35,6 @@ Use Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). Run the commands 
 git clone https://github.com/abhi34101/Bayesian-CNN.git
 cd Bayesian-CNN
 ```
-
-### Align the package name in the current checkout
-
-The current checkout has a naming mismatch: the source directory is `src/Bayesian-CNN`, the build configuration expects `BayesianCNN`, and the training script imports `BayesianNN`. Align these before installing; otherwise the build or imports will fail.
-
-Rename the source directory to match the existing imports and model-export path:
-
-```bash
-mv src/Bayesian-CNN src/BayesianNN
-```
-
-In `pyproject.toml`, update the existing entries to:
-
-```toml
-[project.scripts]
-bayesiannn = "BayesianNN:main"
-
-[tool.uv.build-backend]
-module-name = "BayesianNN"
-```
-
-Keep the other project and build settings. The distribution name under `[project]` can remain `BayesianCNN`.
 
 ### Install the environment
 
@@ -204,10 +191,9 @@ Models are exported on CPU using MLflow's `pt2` format, with an explicit signatu
 
 - `traineval_imgclassifier.py`: CLI, training, validation, scheduling, and MLflow integration.
 - `configs/config.json`: supplied experiment configuration.
-- `src/Bayesian-CNN/layers.py`: Bayesian convolutional and linear layers and KL calculations.
-- `src/Bayesian-CNN/models.py`: model architectures.
-- `src/Bayesian-CNN/ResNetBlock.py`: residual blocks.
-- `src/Bayesian-CNN/datasets.py`: dataset loading, transforms, and splits.
-- `src/Bayesian-CNN/utils.py`: optimizer/model factories, ELBO loss, beta scheduler, and inference wrapper.
+- `src/BayesianNN/layers.py`: Bayesian convolutional and linear layers and KL calculations.
+- `src/BayesianNN/models.py`: model architectures.
+- `src/BayesianNN/ResNetBlock.py`: residual blocks.
+- `src/BayesianNN/datasets.py`: dataset loading, transforms, and splits.
+- `src/BayesianNN/utils.py`: optimizer/model factories, ELBO loss, beta scheduler, and inference wrapper.
 
-The source directory becomes `src/BayesianNN` after the package-name alignment described above.

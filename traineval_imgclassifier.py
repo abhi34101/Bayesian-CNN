@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 import platform
+import tempfile
 
 import torch
 import numpy as np
@@ -67,9 +68,10 @@ def trainBayesianNN(model, optimizer, loss_func,
             must match the model. None preserves their current device.
 
     Returns:
-        tuple[float, float, float]: Sample-weighted epoch loss, accuracy in
-        [0, 1], and raw (not beta-weighted) KL. Accuracy uses averaged predictive
-        probabilities; the loss uses averaged log probabilities for the ELBO.
+        tuple[float, float, float, float, float]: Sample-weighted epoch loss,
+        accuracy in [0, 1], raw KL, expected negative log-likelihood (NLL), and
+        predictive NLL. Expected NLL averages log probabilities across weight
+        samples; predictive NLL uses the log of averaged probabilities.
 
     Notes:
         Sets training mode and updates parameters in place. KL values are
@@ -82,6 +84,8 @@ def trainBayesianNN(model, optimizer, loss_func,
     total_correct = 0
     total_samples = 0
     total_kl = 0.0
+    total_expected_nll = 0.0
+    total_predictive_nll = 0.0
 
     for train_X, train_y in trainloader:
         train_X, train_y = train_X.to(device), train_y.to(device) 
@@ -105,13 +109,23 @@ def trainBayesianNN(model, optimizer, loss_func,
         optimizer.step()
 
         batch_size = train_y.shape[0]
+        total_expected_nll += Fn.nll_loss(
+            mean_log_probs.detach(), train_y, reduction="sum"
+        ).item()
+        total_predictive_nll += Fn.nll_loss(
+            log_outputs.detach(), train_y, reduction="sum"
+        ).item()
         total_samples += batch_size
         total_correct += (log_outputs.argmax(dim=1)== train_y).sum().item()
         train_loss += loss.item() * batch_size
         total_kl += kl.detach().item() * batch_size
-    return (train_loss / total_samples, 
-            total_correct / total_samples, 
-            total_kl / total_samples)
+    return (
+        train_loss / total_samples,
+        total_correct / total_samples,
+        total_kl / total_samples,
+        total_expected_nll / total_samples,
+        total_predictive_nll / total_samples,
+    )
 
 @torch.no_grad()
 def evaluate(model, loss_func, validloader, epoch, 
@@ -135,7 +149,10 @@ def evaluate(model, loss_func, validloader, epoch,
             the model. None preserves the tensors' current device.
 
     Returns:
-        tuple[float, float]: Sample-weighted loss and predictive accuracy.
+        tuple[float, float, float, float, float]: Sample-weighted loss,
+        predictive accuracy, raw KL, expected negative log-likelihood (NLL), and
+        predictive NLL. Expected NLL averages log probabilities across weight
+        samples; predictive NLL uses the log of averaged probabilities.
         Loss is ELBO-style, including KL, rather than predictive NLL alone.
 
     Notes:
@@ -146,6 +163,9 @@ def evaluate(model, loss_func, validloader, epoch,
     valid_loss = 0.0
     total_correct = 0
     total_samples = 0
+    total_kl = 0.0
+    total_expected_nll = 0.0
+    total_predictive_nll = 0.0
 
     for valid_X, valid_y in validloader:
         valid_X, valid_y = valid_X.to(device), valid_y.to(device)
@@ -162,6 +182,13 @@ def evaluate(model, loss_func, validloader, epoch,
 
         mean_log_probs = outputs.mean(dim=2)
         batch_size = valid_y.shape[0]
+        total_expected_nll += Fn.nll_loss(
+            mean_log_probs, valid_y, reduction="sum"
+        ).item()
+        total_predictive_nll += Fn.nll_loss(
+            log_outputs, valid_y, reduction="sum"
+        ).item()
+        total_kl += kl.item() * batch_size
         total_samples += batch_size
         valid_loss += loss_func(mean_log_probs, 
                                 valid_y, 
@@ -169,7 +196,13 @@ def evaluate(model, loss_func, validloader, epoch,
                                 kl_beta).item() * batch_size
         total_correct += (log_outputs.argmax(dim=1) == valid_y).sum().item()
 
-    return valid_loss / total_samples, total_correct / total_samples
+    return (
+        valid_loss / total_samples,
+        total_correct / total_samples,
+        total_kl / total_samples,
+        total_expected_nll / total_samples,
+        total_predictive_nll / total_samples,
+    )
 
 def main(args):
     # load config file and apply CLI overrides, if any.
@@ -193,7 +226,10 @@ def main(args):
         12-worker DataLoaders. Optional LR warmup/cosine decay is separate from
         KL warmup; beta defaults to 1.0 when KL scheduling is disabled.
         MLflow must be reachable at the tracking URI configured in this module.
-        When logging_name is supplied, exports a CPU pt2 prediction model using
+        Saves the best validation checkpoint to checkpoints/best_model.pt in
+        the active run artifacts (epoch is zero-based; ties keep the earlier model).
+        This is an inference checkpoint, without optimizer/resume state.
+        When logging_name is supplied, exports that best CPU pt2 prediction model using
         two test images and registers it under register_name (or the default
         '<logging_name>_registered'). The exported wrapper returns logits only.
     """
@@ -213,14 +249,17 @@ def main(args):
     optimizer_params = cfg["params"]["optimizer"]
     n_epochs = cfg["params"]["training"]["n_epochs"]
     batch_size = cfg["params"]["training"]["batch_size"]
-    n_preds_train = cfg["params"]["training"]["n_preds_train"],
-    n_preds_valid = cfg["params"]["training"]["n_preds_valid"],
+    n_preds_train = cfg["params"]["training"].get("n_preds_train", cfg["params"]["training"].get("n_preds", 1))
+    n_preds_valid = cfg["params"]["training"].get("n_preds_valid", cfg["params"]["training"].get("n_preds", 1))
     kl_weighting = cfg["params"]["training"]["kl_weighting"]
     bayesian_params = cfg["params"]["bayesian"]
 
     if kl_weighting:
         kl_warmup_epochs = cfg["params"]["training"]["kl_warmup_epochs"]
         kl_schedule = cfg["params"]["training"]["kl_schedule"]
+
+    if n_epochs < 1:
+        raise ValueError("n_epochs must be at least 1 to select a best checkpoint.")
 
     #load dataset
     image_size = 128 if cfg["run_tags"]["model"].lower() == "alexnet" else None
@@ -238,7 +277,10 @@ def main(args):
     
     run_name = f"{cfg['run_tags'].get('model', 'na')}_{cfg['run_tags'].get('run_type', 'na')}"
 
-    with mlflow.start_run(run_name=run_name, log_system_metrics=True):
+    with tempfile.TemporaryDirectory(prefix="bayesiannn-checkpoint-") as checkpoint_dir, \
+            mlflow.start_run(run_name=run_name, log_system_metrics=True) as run:
+        checkpoint_path = Path(checkpoint_dir) / "best_model.pt"
+        best_valid_accuracy = -math.inf
         mlflow.log_params(cfg["params"]["optimizer"])
         mlflow.log_params(cfg["params"]["training"])
         mlflow.log_params(cfg["params"]["bayesian"])
@@ -297,14 +339,16 @@ def main(args):
         
         for epoch in range(n_epochs):
             beta = beta_scheduler(epoch) if kl_weighting else 1.0
-            train_loss, train_acc, train_kl = trainBayesianNN(
+            (train_loss, train_acc, train_kl,
+             train_expected_nll, train_predictive_nll) = trainBayesianNN(
                                             model, optimizer, loss_func,
                                             train_loader,
                                             n_preds=n_preds_train,
                                             kl_beta=beta,
                                             device=device)
 
-            valid_loss, valid_acc = evaluate(model, loss_func, valid_loader,
+            (valid_loss, valid_acc, valid_kl,
+             valid_expected_nll, valid_predictive_nll) = evaluate(model, loss_func, valid_loader,
                                             epoch, n_preds=n_preds_valid,
                                             kl_beta=beta,
                                             device=device)
@@ -312,6 +356,8 @@ def main(args):
             #print commands
             print(f'Epoch: {epoch} \tTraining Loss: {train_loss:.4f} \tTraining Accuracy: {train_acc:.4f} \tValidation Loss: {valid_loss:.4f} \tValidation Accuracy: {valid_acc:.4f} \ttrain_kl_div: {train_kl:.4f}')
 
+            # Compare the objective components on a per-training-example scale.
+            n_train = loss_func.train_size
             #log metrics to mlflow
             mlflow.log_metrics(
                 {
@@ -321,13 +367,59 @@ def main(args):
                     "valid_loss": valid_loss,
                     "valid_accuracy": valid_acc,
                     "learning_rate": optimizer.param_groups[0]["lr"],
+                    "train_expected_nll": train_expected_nll,
+                    "valid_expected_nll": valid_expected_nll,
+                    "train_predictive_nll": train_predictive_nll,
+                    "valid_predictive_nll": valid_predictive_nll,
+                    "valid_kl": valid_kl,
+                    "beta": beta,
+                    "train_kl_per_example": train_kl / n_train,
+                    "valid_kl_per_example": valid_kl / n_train,
+                    "train_weighted_kl_per_example": beta * train_kl / n_train,
+                    "valid_weighted_kl_per_example": beta * valid_kl / n_train,
+                    "train_loss_per_example": train_loss / n_train,
+                    "valid_loss_per_example": valid_loss / n_train,
                 },
                 step=epoch,
                 )
+            if math.isfinite(valid_acc) and valid_acc > best_valid_accuracy:
+                best_valid_accuracy = valid_acc
+                # CPU tensors make the checkpoint portable across GPU/CPU hosts.
+                torch.save({
+                    "model_state_dict": {
+                        name: tensor.detach().cpu()
+                        for name, tensor in model.state_dict().items()
+                    },
+                    "config": cfg,
+                    "input_channels": input_channels,
+                    "numclasses": numclasses,
+                    "image_size": image_size,
+                    "epoch": epoch,
+                    "valid_accuracy": valid_acc,
+                    "valid_loss": valid_loss,
+                    "beta": beta,
+                    "n_preds_valid": n_preds_valid,
+                    "run_id": run.info.run_id,
+                    "experiment_id": run.info.experiment_id,
+                }, checkpoint_path)
+                # Reuse one artifact path, keeping only the best checkpoint.
+                mlflow.log_artifact(str(checkpoint_path), artifact_path="checkpoints")
+                mlflow.log_metrics({
+                    "best_valid_accuracy": valid_acc,
+                    "best_epoch": epoch,
+                }, step=epoch)
+
             if args.lr_schedule:
                 scheduler.step()
 
-        #we can also log models (important), we can also register it, versioning or deploy the models.
+        if not checkpoint_path.exists():
+            raise RuntimeError("No finite validation accuracy; no best checkpoint was saved.")
+
+        # Any optional model export/registration must use the selected checkpoint.
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+        model.load_state_dict(checkpoint["model_state_dict"])
+
+        # Export the best model when requested.
         if args.logging_name is not None:
             if args.register_name is None:
                 args.register_name = f"{args.logging_name}_registered"
