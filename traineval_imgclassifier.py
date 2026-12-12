@@ -224,7 +224,8 @@ def main(args):
     Notes:
         Downloads datasets as needed, selects CUDA when available, and uses
         12-worker DataLoaders. Optional LR warmup/cosine decay is separate from
-        KL warmup; beta defaults to 1.0 when KL scheduling is disabled.
+        KL warmup; training.beta supplies a constant KL multiplier when
+        kl_weighting is False (default 1.0), and is ignored during KL scheduling.
         MLflow must be reachable at the tracking URI configured in this module.
         Saves the best validation checkpoint to checkpoints/best_model.pt in
         the active run artifacts (epoch is zero-based; ties keep the earlier model).
@@ -252,6 +253,7 @@ def main(args):
     n_preds_train = cfg["params"]["training"].get("n_preds_train", cfg["params"]["training"].get("n_preds", 1))
     n_preds_valid = cfg["params"]["training"].get("n_preds_valid", cfg["params"]["training"].get("n_preds", 1))
     kl_weighting = cfg["params"]["training"]["kl_weighting"]
+    constant_beta = cfg["params"]["training"].setdefault("beta", 1.0)
     bayesian_params = cfg["params"]["bayesian"]
 
     if kl_weighting:
@@ -321,7 +323,7 @@ def main(args):
             cosine = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer,
                 T_max=n_epochs - scheduler_params["warmup_epochs"],
-                eta_min=1e-6
+                eta_min=0.0005
             )
 
             scheduler = torch.optim.lr_scheduler.SequentialLR(
@@ -338,7 +340,7 @@ def main(args):
 
         
         for epoch in range(n_epochs):
-            beta = beta_scheduler(epoch) if kl_weighting else 1.0
+            beta = beta_scheduler(epoch) if kl_weighting else constant_beta
             (train_loss, train_acc, train_kl,
              train_expected_nll, train_predictive_nll) = trainBayesianNN(
                                             model, optimizer, loss_func,

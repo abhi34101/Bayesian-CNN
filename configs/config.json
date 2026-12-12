@@ -8,13 +8,13 @@
     "run_tags": {
         "model": "4Conv3FC",
         "dataset": "CIFAR10",
-        "run_type": "baseline-lr0.001-long",
+        "run_type": "optimize-accuracy_constant_klweight_0.25",
         "environment": "desktop"
     },
     "params": {
         "optimizer": {
             "name": "Adam",
-            "lr": 0.001
+            "lr": 0.02
         },
         "scheduler": {
             "warmup_epochs": 10,
@@ -24,10 +24,11 @@
         "training": {
             "n_epochs": 200,
             "batch_size": 512,
-            "n_preds_train": 1,
+            "n_preds_train": 2,
             "n_preds_valid": 5,
             "kl_weighting": false,
-            "kl_warmup_epochs": 10,
+            "beta": 0.25,
+            "kl_warmup_epochs": 30,
             "kl_schedule": "linear"
         },
         "bayesian":  {

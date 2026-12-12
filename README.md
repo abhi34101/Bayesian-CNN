@@ -98,6 +98,7 @@ Use `configs/config.json` as a template, or save this complete example as `confi
       "batch_size": 32,
       "n_preds": 2,
       "kl_weighting": false,
+      "beta": 1.0,
       "kl_warmup_epochs": 10,
       "kl_schedule": "linear"
     },
@@ -117,7 +118,8 @@ This example uses smaller training settings than the supplied configuration, whi
 | --- | --- |
 | `optimizer` | `SGD`, `Adam`, `AdamW`, or `RMSprop`; other keys are passed directly to the PyTorch optimizer. Use `lr` for learning rate and only arguments supported by that optimizer. |
 | `n_preds` | Number of sampled forward passes per batch in both training and validation. Larger values increase compute and training memory usage. |
-| `kl_weighting` | Enable KL-weight warmup. When false, beta is fixed at `1.0`. |
+| `kl_weighting` | Enable KL-weight warmup. When false, use the constant `beta` setting. |
+| `beta` | Constant KL multiplier when `kl_weighting` is false; defaults to `1.0`. Ignored when warmup is enabled. |
 | `kl_warmup_epochs` | Duration of KL warmup. A nonpositive value produces beta `1.0` immediately. |
 | `kl_schedule` | `linear` or `cosine`; both increase beta toward `1.0` and hold it there. |
 | `prior_mu`, `prior_sigma` | Gaussian weight-prior parameters. |
@@ -162,7 +164,7 @@ uv run --no-sync python traineval_imgclassifier.py configs/my_run.json \
 
 `--lr_schedule` enables linear learning-rate warmup followed by cosine decay without restarts. The optimizer's configured `lr` is the peak learning rate when `end_factor` is `1.0`; warmup starts at `lr * start_factor`, and cosine decay approaches `1e-6`. Keep `0 < warmup_epochs < n_epochs` when enabling this schedule.
 
-KL warmup is configured separately in JSON: set `kl_weighting` to `true`, choose `linear` or `cosine`, and set `kl_warmup_epochs`. Epochs are zero-indexed: a ten-epoch warmup reaches beta `1.0` at epoch index 9. Training and validation use the same beta. Their loss values reflect a changing objective during warmup; beta itself is not currently logged as a metric.
+KL warmup is configured separately in JSON: set `kl_weighting` to `true`, choose `linear` or `cosine`, and set `kl_warmup_epochs`. Epochs are zero-indexed: a ten-epoch warmup reaches beta `1.0` at epoch index 9. Training and validation use the same beta. Their loss values reflect a changing objective during warmup; the effective beta is logged as a metric.
 
 See all CLI options with:
 
@@ -197,3 +199,37 @@ Models are exported on CPU using MLflow's `pt2` format, with an explicit signatu
 - `src/BayesianCNN/datasets.py`: dataset loading, transforms, and splits.
 - `src/BayesianCNN/utils.py`: optimizer/model factories, ELBO loss, beta scheduler, and inference wrapper.
 
+
+### Deterministic 4Conv3FC comparison
+
+`traineval_imgclassifier_determinisitic.py` trains `CNN4Conv3FC` from
+`src/CNN/models.py`. Its layer widths, activations and pooling match
+`BB4Conv3FC`; it uses standard PyTorch initialization and mean cross-entropy
+instead of sampled weights and the ELBO. The CIFAR10/CIFAR100 data pipeline
+and 80/20 training/validation split are shared with the Bayesian runner.
+
+```bash
+uv sync --inexact
+uv run --no-sync traineval_imgclassifier_determinisitic.py configs/config_deterministic.json --lr_schedule
+```
+
+Use `--device cpu` or `--device cuda` to select the execution device explicitly;
+the default selects CUDA when available. `--num_workers` defaults to 12.
+The MLflow tracking URI defaults to `http://localhost:5000` and can be overridden
+with `--tracking_uri`. Start the MLflow server before using that default.
+
+Runs carry `model_type=deterministic` and names such as
+`4Conv3FC_deterministic_baseline`. MLflow records losses, accuracies,
+predictive NLL, learning rate, and system metrics. Mean cross-entropy equals
+predictive NLL for this model; compare it to the Bayesian predictive NLL,
+rather than the unnormalized Bayesian ELBO. Bayesian configuration files are
+also accepted, but KL, prior/posterior, and prediction-sampling settings are
+excluded from the effective configuration.
+
+Only the checkpoint with the highest validation accuracy is retained as
+`checkpoints/best_model.pt` under its MLflow run. Add `--logging_name NAME`
+to export and register that best model in pt2 format; `--register_name` can
+override the registry name. Export examples come from validation images,
+without reading the holdout test set. Checkpoints contain inference state,
+configuration, model dimensions and selection metrics, without optimizer
+state for resuming training.
