@@ -445,6 +445,7 @@ def main(args):
                 serialization_format="pt2",
                 input_example=input_example,
                 signature=signature,
+                step=checkpoint["epoch"],
             )
     return None
 
