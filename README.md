@@ -119,9 +119,9 @@ This example uses smaller training settings than the supplied configuration, whi
 | `optimizer` | `SGD`, `Adam`, `AdamW`, or `RMSprop`; other keys are passed directly to the PyTorch optimizer. Use `lr` for learning rate and only arguments supported by that optimizer. |
 | `n_preds` | Number of sampled forward passes per batch in both training and validation. Larger values increase compute and training memory usage. |
 | `kl_weighting` | Enable KL-weight warmup. When false, use the constant `beta` setting. |
-| `beta` | Constant KL multiplier when `kl_weighting` is false; defaults to `1.0`. Ignored when warmup is enabled. |
-| `kl_warmup_epochs` | Duration of KL warmup. A nonpositive value produces beta `1.0` immediately. |
-| `kl_schedule` | `linear` or `cosine`; both increase beta toward `1.0` and hold it there. |
+| `beta` | Constant KL multiplier when `kl_weighting` is false, or the final warmup target when true. Defaults to `1.0`. |
+| `kl_warmup_epochs` | Duration of KL warmup. A nonpositive value produces the configured `beta` immediately. |
+| `kl_schedule` | `linear` or `cosine`; both increase toward the configured `beta` and hold it there. |
 | `prior_mu`, `prior_sigma` | Gaussian weight-prior parameters. |
 | `posterior_mu_init`, `posterior_rho_init` | `[mean, standard deviation]` for initializing posterior means and unconstrained scale parameters. Posterior standard deviations are obtained with softplus. |
 
@@ -164,7 +164,7 @@ uv run --no-sync python traineval_imgclassifier.py configs/my_run.json \
 
 `--lr_schedule` enables linear learning-rate warmup followed by cosine decay without restarts. The optimizer's configured `lr` is the peak learning rate when `end_factor` is `1.0`; warmup starts at `lr * start_factor`, and cosine decay approaches `1e-6`. Keep `0 < warmup_epochs < n_epochs` when enabling this schedule.
 
-KL warmup is configured separately in JSON: set `kl_weighting` to `true`, choose `linear` or `cosine`, and set `kl_warmup_epochs`. Epochs are zero-indexed: a ten-epoch warmup reaches beta `1.0` at epoch index 9. Training and validation use the same beta. Their loss values reflect a changing objective during warmup; the effective beta is logged as a metric.
+KL warmup is configured separately in JSON: set `kl_weighting` to `true`, choose `linear` or `cosine`, and set `kl_warmup_epochs` and the target `beta`. For example, `"beta": 0.2` with `"kl_warmup_epochs": 30` ramps to 0.2 and then stays there. Epochs are zero-indexed: a ten-epoch warmup reaches the target at epoch index 9. Training and validation use the same beta. Their loss values reflect a changing objective during warmup; the effective beta is logged as a metric.
 
 See all CLI options with:
 

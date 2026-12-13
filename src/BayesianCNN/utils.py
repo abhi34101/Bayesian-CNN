@@ -72,27 +72,33 @@ class loss_ELBO(nn.Module):
                            reduction='mean') * self.train_size + beta * kl
 
 class BetaScheduler:
-    """Stateless linear or cosine warmup of the KL weight toward one.
+    """Stateless linear or cosine warmup toward a configurable target beta.
 
     Calling the instance with a zero-based epoch returns that epoch's beta.
-    The first epoch uses progress 1/warmup_epochs, the last warmup epoch reaches
-    one, and subsequent epochs remain at one. This is an increasing cosine
-    ramp when method='cosine', not cosine decay or a restart schedule.
+    The first epoch uses progress 1/warmup_epochs; the last warmup epoch reaches
+    target_beta, which is held thereafter. Cosine is an increasing ramp,
+    rather than cosine decay or a restart schedule.
     """
-    def __init__(self, warmup_epochs, method="linear"):
+    def __init__(self, warmup_epochs, method="linear", target_beta=1.0):
         """Configure KL warmup without changing the model or optimizer.
 
         Args:
             warmup_epochs (int): Number of warmup epochs. A nonpositive value
-                disables warmup and returns beta=1 for every epoch.
+                disables warmup and returns target_beta for every epoch.
             method (str): Case-insensitive ``linear`` or ``cosine``. Leading and
                 trailing whitespace is ignored. Defaults to ``linear``.
+            target_beta (float): Finite, nonnegative final KL multiplier.
+                Defaults to 1.0. Zero disables the KL penalty.
 
         Raises:
-            ValueError: If method is unsupported, even when warmup is disabled.
+            ValueError: If method is unsupported or target_beta is negative or
+                nonfinite, even when warmup is disabled.
         """
         self.warmup_epochs = warmup_epochs
         self.method = method.strip().lower()
+        self.target_beta = float(target_beta)
+        if not math.isfinite(self.target_beta) or self.target_beta < 0:
+            raise ValueError("target_beta must be finite and nonnegative.")
 
         if self.method not in {"linear", "cosine"}:
             raise ValueError(f"Unsupported beta schedule: {method}")
@@ -104,11 +110,11 @@ class BetaScheduler:
             epoch (int): Zero-based training epoch; normally nonnegative.
 
         Returns:
-            float: Beta in [0, 1], using progress clamped to that interval. Returns
-            1.0 once warmup completes or when warmup_epochs is nonpositive.
+            float: Beta in [0, target_beta]. Returns target_beta once warmup
+            completes or when warmup_epochs is nonpositive.
         """
         if self.warmup_epochs <= 0:
-            return 1.0
+            return self.target_beta
 
         progress = min(
             1.0,
@@ -116,9 +122,9 @@ class BetaScheduler:
         )
 
         if self.method == "linear":
-            return progress
+            return self.target_beta * progress
 
-        return 0.5 * (1.0 - math.cos(math.pi * progress))
+        return self.target_beta * 0.5 * (1.0 - math.cos(math.pi * progress))
 
 def createOptimizer(model_params, config):
     """Construct a PyTorch optimizer from parameters and a configuration mapping.
