@@ -163,13 +163,13 @@ class BBConv2d(ModuleWrapper):
         X = Fn.pad(X, self.padding, mode=self.padding_mode, value=0)
         if self.training or sample_weights:
             weights_eps = torch.randn_like(self.weights_mu)
-            self.weights_sigma = Fn.softplus(self.weights_rho)
-            weights = self.weights_mu + weights_eps * self.weights_sigma
+            weights_sigma = Fn.softplus(self.weights_rho)
+            weights = self.weights_mu + weights_eps * weights_sigma
 
             if self.bias:
                 bias_eps = torch.randn_like(self.bias_mu)
-                self.bias_sigma = Fn.softplus(self.bias_rho)
-                biases = self.bias_mu + bias_eps * self.bias_sigma
+                bias_sigma = Fn.softplus(self.bias_rho)
+                biases = self.bias_mu + bias_eps * bias_sigma
             else:
                 biases = None
         else:
