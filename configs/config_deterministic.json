@@ -1,0 +1,30 @@
+{
+    "experiment_name": "Bayesian_CNN",
+    "experiment_tags": {
+        "mlflow.note.content": "Deterministic 4Conv3FC comparison with the shared CIFAR data pipeline.",
+        "objective": "Classification",
+        "stage": "testing"
+    },
+    "run_tags": {
+        "model": "4Conv3FC",
+        "dataset": "CIFAR10",
+        "run_type": "baseline-determisitic",
+        "environment": "desktop",
+        "model_type": "deterministic"
+    },
+    "params": {
+        "optimizer": {
+            "name": "Adam",
+            "lr": 0.001
+        },
+        "scheduler": {
+            "warmup_epochs": 10,
+            "start_factor": 0.01,
+            "end_factor": 1.0
+        },
+        "training": {
+            "n_epochs": 200,
+            "batch_size": 512
+        }
+    }
+}

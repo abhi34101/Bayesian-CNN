@@ -15,3 +15,6 @@ wheels/
 
 # Generated tutorial experiments
 tutorial_results/
+
+# Generated inference and test evaluation outputs
+evaluation_results/

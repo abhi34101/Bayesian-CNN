@@ -4,15 +4,6 @@ Bayesian-CNN implements Bayesian convolutional neural networks for image classif
 
 The training script supports Monte Carlo predictions, optional learning-rate and KL-weight warmup, automatic CUDA selection, and experiment tracking with MLflow. This is an experimental implementation; the repository does not include benchmark accuracy claims or pretrained models.
 
-## Beginner tutorial
-
-Start with [Tutorial 1: From a deterministic MLP to a Bayesian MLP](Tutorial.md)
-for a step-by-step introduction using the Breast Cancer Wisconsin Diagnostic
-dataset. The standalone [traineval_mlp.py](traineval_mlp.py) script compares two
-networks with one hidden layer, saves probability and uncertainty summaries, and
-produces the tutorial figures. It does not require MLflow. The tutorial includes
-installation instructions, measured reference results, and reproducibility tests.
-
 ## Models and datasets
 
 Use the following combinations:
@@ -233,3 +224,141 @@ override the registry name. Export examples come from validation images,
 without reading the holdout test set. Checkpoints contain inference state,
 configuration, model dimensions and selection metrics, without optimizer
 state for resuming training.
+
+### Checkpoint inference and test evaluation
+
+`inference_imgclassifier.py` reconstructs a model from the metadata-rich
+`best_model.pt` checkpoint written by either training script. It uses the
+checkpoint's dataset, channels, classes, and image size, then reads the official
+holdout test split with evaluation transforms. Bayesian models retain weight
+sampling in evaluation mode. The same interface supports Bayesian 4Conv3FC,
+AlexNet and ResNet20, and deterministic 4Conv3FC checkpoints.
+
+Install the additional plotting and metric dependencies in your existing environment:
+
+```bash
+uv pip install matplotlib scikit-learn
+```
+
+Generate predictions without analyses or an MLflow connection:
+
+```bash
+uv run --no-sync inference_imgclassifier.py \
+    --checkpoint path/to/best_model.pt \
+    --device cuda --n_preds 50 --batch_size 128 \
+    --output_dir evaluation_results --evaluation_name baseline_predictions
+```
+
+Run inference and all analyses together:
+
+```bash
+uv run --no-sync eval_imgclassifier.py \
+    --checkpoint path/to/best_model.pt \
+    --device cuda --n_preds 50 --batch_size 128 \
+    --probability_threshold 0.1 --interval_level 0.9 --n_bins 15 \
+    --save_images \
+    --output_dir evaluation_results --evaluation_name baseline_test
+```
+
+Use `--device cpu` when CUDA is unavailable, or leave `--device auto` to select
+it automatically. `--max_samples 12` selects a test-set prefix for an execution
+check and records that this is not evaluation of the complete test split.
+Seeds and batch size are recorded; bitwise reproducibility across devices or
+batch sizes is not guaranteed. Each evaluation creates a new directory and
+refuses to overwrite a previous result.
+
+Enable tracking by adding:
+
+```bash
+--log_mlflow --tracking_uri http://localhost:5000
+```
+
+The tracking URI can instead come from `MLFLOW_TRACKING_URI`. Evaluation creates
+an independent run in the source training experiment after verifying the source
+run ID and experiment metadata against that server. Run names are generated from
+the model, checkpoint epoch, sampling count and timestamp. Use `--experiment_name`
+and `--run_name` for overrides. If the source run cannot be verified, explicitly
+choose a destination experiment or evaluate locally. Training runs and registered
+versions are not modified, and evaluation does not register another model version.
+An optional `--registered_model_uri models:/NAME/VERSION` records a user-supplied
+reference; it does not certify that version's weights match the checkpoint.
+The checkpoint itself is identified by its SHA256 hash.
+
+Inference saves `predictions/predictions.npz` with mean probabilities, log-space
+predictive/expected NLLs when labels are present, entropy statistics, probability
+quantiles, winning-class frequencies and sample IDs. Raw draws are saved as
+`predictions/sampled_probabilities.npy` with layout `(MC sample, image, class)`;
+this memory-mapped array is written in batches. `--no_save_samples` omits it.
+`--save_images` also stores model-input images for ambiguity panels; this may use
+substantial space, especially for 128x128 data. The reusable `generate_predictions`
+function also accepts an unlabelled image loader; label-dependent analyses are
+then reported as skipped.
+
+Reanalyse predictions without loading a model or repeating inference:
+
+```bash
+uv run --no-sync eval_imgclassifier.py \
+    --predictions_dir evaluation_results/baseline_predictions/predictions \
+    --analyses nll calibration prediction_sets ambiguous_predictions \
+    --probability_threshold 0.1 --top_k 12 \
+    --output_dir evaluation_results --evaluation_name baseline_analysis
+```
+
+Analysis functions live in `analysis.py`. Each selected analysis saves numerical
+files and plots in its named folder:
+
+| Folder | Saved analyses |
+|---|---|
+| `classification/` | Top-1 accuracy, per-class precision/recall/F1, annotated count and true-class-normalized confusion matrices |
+| `nll/` | Predictive/expected NLL, paired scatter plots, and per-image gap versus mean true-class probability |
+| `brier/` | Mean sum of squared class-probability errors (multiclass score, range 0–2) |
+| `calibration/` | Equal-width top-label ECE, bin counts and reliability diagram |
+| `confidence_errors/` | Confidence for correct/errors, error-detection AUROC and ROC curve when defined, accuracy versus retained fraction |
+| `bayesian_uncertainty/` | Predictive entropy, expected entropy and their difference (sampled-model disagreement), in nats |
+| `probability_intervals/` | Per-class posterior probability quantiles and widths; predicted/true-class summaries |
+| `prediction_sets/` | Fixed-threshold sets, marginal and true-class-conditional coverage, singleton accuracy, set sizes and abstentions |
+| `ambiguous_predictions/` | Small-margin ranking, top-two class-pair summaries, disagreement plots and representative prediction panels |
+
+Top-1 predictions select the largest mean probability, with ties resolved by the
+lowest class index. Fixed-threshold sets include all classes with mean probability
+**greater than or equal to** the threshold. Empty sets are displayed as
+`Uncategorized`, count as uncovered, and are not an extra trained class.
+Accepted singleton accuracy is separate from top-1 accuracy over all images.
+Classes absent from an evaluation have blank conditional coverage; undefined
+metrics are omitted from MLflow rather than recorded as zero.
+
+Probability intervals describe variation across the approximate posterior weight
+samples; they are not intervals on numeric class labels. Prediction sets and
+probability intervals provide no automatic coverage guarantees. Thresholds must
+be chosen beforehand or using separate validation/calibration data, never fitted
+to the holdout test labels. A different interval level can be analysed later if
+raw draws were saved; otherwise the stored quantile level must be retained.
+
+`metadata.json` records checkpoint/source-run provenance, processed dataset hash,
+preprocessing, sample count, code-file hashes, package versions and analysis settings.
+`summary.json` collects scalar metrics, prefixed with `test_`, and skipped analyses.
+With MLflow enabled, summaries, tables, plots and compact prediction arrays become
+artifacts under `evaluation/`. Raw draws and input images are uploaded only with
+`--upload_samples`; local copies are retained independently of tracking.
+
+Confusion matrices include a value in every cell. `confusion_matrix.png` displays
+counts; `confusion_matrix_normalized.png` displays percentages within each true
+class (row normalization). Both have corresponding CSV files; normalized CSV
+values are fractions in [0, 1]. Rows for classes with no examples remain zero.
+
+The NLL analysis includes `expected_vs_predictive_nll.png` (all images and a
+clearly labelled central zoom) and `nll_gap_vs_true_probability.png` (per-image
+points coloured by correctness, plus binned median/mean and 10th–90th percentile
+ranges across images). Those ranges describe the distribution across images,
+not confidence intervals. `per_sample.csv` includes the NLL gap, true-class mean
+probability, confidence and correctness; `gap_by_true_probability.csv` includes
+bin counts. A small gap means similar arithmetic and geometric means of sampled
+true-class probabilities, not necessarily a correct prediction or agreement on
+all other class probabilities.
+
+`confidence_errors/error_detection_roc.png` plots detection of classification
+errors using `1 - confidence`; incorrect predictions are positives. Its CSV
+contains false-positive rate, true-positive rate and error-score threshold.
+The first threshold is infinity (flag no examples). ROC/AUROC are undefined
+when all predictions are correct or all are incorrect; the metrics JSON then
+records the reason instead of producing a misleading curve.
