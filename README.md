@@ -2,7 +2,7 @@
 
 Bayesian-CNN implements Bayesian convolutional neural networks for image classification in PyTorch. Instead of learning a single value for each weight, the models learn a Gaussian posterior distribution and sample weights during forward passes. Training balances classification performance against a KL-divergence penalty that keeps the learned posterior close to its prior.
 
-The training script supports Monte Carlo predictions, optional learning-rate and KL-weight warmup, automatic CUDA selection, and experiment tracking with MLflow. This is an experimental implementation; the repository does not include benchmark accuracy claims or pretrained models.
+This repo is based on the implementation available at https://github.com/kumar-shridhar/PyTorch-BayesianCNN.git. This repo does not however implement the LRT (Local Reparameterization Trick) approach by Kingma et al. 2015. The training script supports Monte Carlo predictions, optional learning-rate and KL-weight warm-up and experiment tracking with MLflow. This is an experimental implementation; the repository does not include benchmark accuracy claims or pre-trained models.
 
 ## Models and datasets
 
